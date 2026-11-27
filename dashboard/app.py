@@ -63,9 +63,7 @@ with evaluation_tab:
 
         st.subheader("Run release gates")
         selected_model = st.selectbox("Model", ["gaussian_copula", "ctgan"])
-        selected_contract = st.selectbox(
-            "Contract", ["normal_operations", "delivery_disruption"]
-        )
+        selected_contract = st.selectbox("Contract", ["normal_operations", "delivery_disruption"])
         if st.button("Evaluate release gates"):
             try:
                 manifest = run_release_for_pair(selected_model, selected_contract)
