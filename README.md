@@ -65,9 +65,31 @@ Evaluation reports contain scenario-target error, per-rule violations, SDMetrics
 
 Run `uv run dvc push` to upload DVC-managed outputs to the configured DagsHub remote and `uv run dvc pull` after cloning to restore them. DVC cannot reproduce the data preparation stage if the source CSV has not been downloaded locally. `uv.lock` records the resolved dependency versions; use `uv sync --locked` to reproduce them.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  Raw[DataCo Raw CSV] --> Prep[prepare_data]
+  Prep --> GC[train_gaussian_copula]
+  Prep --> CT[train_ctgan]
+  GC --> Eval[evaluate]
+  CT --> Eval
+  Eval --> Gates[Release Gates G1-G6]
+  Gates -->|APPROVED| Manifest[Release Manifest]
+  Gates -->|REJECTED| Audit[Failure Reasons]
+  Eval --> Compare[Model Comparison]
+  Compare -->|Pass| Promote[Promote Alias]
+  Compare -->|Regress| Block[Block Promotion]
+```
+
 ## Release gates
 
 The release engine evaluates schema validity, mandatory rules, scenario target error, stable properties, similarity risk, and sampling success. An approved candidate receives a manifest under `artifacts/releases/`. A rejected candidate keeps its gate failures as an explanation.
+
+```powershell
+python -m synthgate.release
+python -m synthgate.registry --action demo
+```
 
 ## API and dashboard
 
@@ -117,8 +139,15 @@ src/synthgate/        Pipeline package
   contracts.py        Contract loading and business-rule checks
   generation.py       Gaussian Copula and CTGAN training/sampling
   evaluation.py       SDMetrics, similarity, and operational evaluation
+  gates.py            Release gates G1-G6 and decision explanations
+  release.py          Release manifest writer and CLI
+  registry.py         Model comparison, promotion, rollback, and demo CLI
   tracking.py         Remote MLflow setup and registration
-tests/                Unit and pipeline tests
+flows/                Prefect pipeline orchestration
+api/                  FastAPI service
+dashboard/            Streamlit dashboard
+docker/               Dockerfiles and Compose stack
+tests/                Unit, API, flow, and defect-matrix tests
 .dvc/config           Shared DagsHub DVC remote URL (no credentials)
 .env.example          Environment variable template (no credentials)
 ```
