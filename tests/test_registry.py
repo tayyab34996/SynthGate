@@ -1,9 +1,13 @@
+from pathlib import Path
+
 from synthgate.registry import (
     ComparisonResult,
     compare_candidate,
     promote_candidate,
     rollback_model,
+    run_promotion_demo,
 )
+from synthgate.release import list_releases
 
 
 def _evaluation(stability: float, scenario_error: float, copy_rate: float) -> dict[str, object]:
@@ -90,3 +94,24 @@ def test_rollback_repoints_approved_alias() -> None:
 
     assert result["decision"] == "ROLLED_BACK"
     assert client.aliases["SynthGate-CTGAN:approved"] == "1"
+
+
+def test_promotion_demo_blocks_degraded_and_rolls_back() -> None:
+    demo = run_promotion_demo()
+
+    assert demo["blocked_degraded_candidate"]["decision"] == "BLOCKED"
+    assert demo["promoted_candidate"]["decision"] == "PROMOTED"
+    assert demo["rollback"]["decision"] == "ROLLED_BACK"
+
+
+def test_list_releases_returns_newest_first(tmp_path: Path) -> None:
+    older = tmp_path / "20260101T000000_0000-ctgan-normal_operations"
+    newer = tmp_path / "20260102T000000_0000-ctgan-normal_operations"
+    older.mkdir()
+    newer.mkdir()
+    (older / "manifest.json").write_text('{"release_id": "older"}', encoding="utf-8")
+    (newer / "manifest.json").write_text('{"release_id": "newer"}', encoding="utf-8")
+
+    manifests = list_releases(tmp_path)
+
+    assert [item["release_id"] for item in manifests] == ["newer", "older"]

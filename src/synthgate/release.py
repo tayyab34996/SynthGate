@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -14,6 +15,9 @@ from synthgate.contracts import load_contract
 from synthgate.gates import evaluate_release_gates, release_decision
 
 RELEASE_DIRECTORY: Path = Path("artifacts/releases")
+EVALUATION_DIRECTORY: Path = Path("artifacts/evaluation")
+GENERATED_DIRECTORY: Path = Path("data/generated")
+CONTRACT_DIRECTORY: Path = Path("configs/contracts")
 
 
 def git_commit() -> str:
@@ -89,3 +93,73 @@ def create_release(
         encoding="utf-8",
     )
     return manifest
+
+
+def list_releases(release_dir: Path = RELEASE_DIRECTORY) -> list[dict[str, object]]:
+    """This function loads all recorded release manifests ordered newest first."""
+    if not release_dir.is_dir():
+        return []
+    manifests = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(release_dir.glob("*/manifest.json"), reverse=True)
+    ]
+    return manifests
+
+
+def run_release_for_pair(
+    model_type: str,
+    contract_name: str,
+    mlflow_run_id: str = "local",
+) -> dict[str, object]:
+    """This function evaluates gates and writes a release manifest for one pair."""
+    candidate_path = GENERATED_DIRECTORY / model_type / f"{contract_name}.csv"
+    sampling_path = GENERATED_DIRECTORY / model_type / f"{contract_name}.json"
+    evaluation_path = EVALUATION_DIRECTORY / f"{model_type}_{contract_name}.json"
+    contract_path = CONTRACT_DIRECTORY / f"{contract_name}.yaml"
+    return create_release(
+        model_type=model_type,
+        contract_name=contract_name,
+        candidate_path=candidate_path,
+        evaluation_path=evaluation_path,
+        sampling_path=sampling_path,
+        contract_hash=file_sha256(contract_path),
+        mlflow_run_id=mlflow_run_id,
+    )
+
+
+def main() -> None:
+    """This CLI runs release gates across selected or all evaluated pairs."""
+    parser = argparse.ArgumentParser(description="Run SynthGate release gates.")
+    parser.add_argument("--model", default=None, help="Model type (e.g. gaussian_copula, ctgan).")
+    parser.add_argument("--contract", default=None, help="Scenario contract name.")
+    parser.add_argument("--mlflow-run-id", default="local", help="Associated MLflow run ID.")
+    args = parser.parse_args()
+
+    models = [args.model] if args.model else ["gaussian_copula", "ctgan"]
+    contracts = (
+        [args.contract]
+        if args.contract
+        else sorted(path.stem for path in CONTRACT_DIRECTORY.glob("*.yaml"))
+    )
+
+    manifests = []
+    for model_type in models:
+        for contract_name in contracts:
+            manifest = run_release_for_pair(
+                model_type=model_type,
+                contract_name=contract_name,
+                mlflow_run_id=args.mlflow_run_id,
+            )
+            manifests.append(
+                {
+                    "release_id": manifest["release_id"],
+                    "model_type": model_type,
+                    "contract": contract_name,
+                    "decision": manifest["decision"],
+                }
+            )
+    print(json.dumps(manifests, indent=2))
+
+
+if __name__ == "__main__":
+    main()
