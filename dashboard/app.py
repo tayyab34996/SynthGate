@@ -1,4 +1,6 @@
-"""Streamlit dashboard for SynthGate status and evaluation reports."""
+"""Streamlit dashboard for SynthGate validation, evaluation, gates, and releases."""
+
+from __future__ import annotations
 
 import json
 from pathlib import Path
@@ -6,35 +8,142 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from synthgate.data import deidentify_source, validate_shipments
+from synthgate.registry import compare_candidate, promote_candidate, rollback_model
+from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
+
 st.set_page_config(page_title="SynthGate", layout="wide")
 st.title("SynthGate")
 
-st.subheader("Pipeline status")
-for label, path in (
-    ("Prepared data", "data/processed/train.csv"),
-    ("Gaussian Copula", "models/gaussian_copula.pkl"),
-    ("CTGAN", "models/ctgan.pkl"),
-    ("Evaluation", "artifacts/evaluation/summary.txt"),
-):
-    st.write(f"{'Ready' if Path(path).is_file() else 'Missing'}: {label}")
+status_tab, evaluation_tab, registry_tab, history_tab = st.tabs(
+    ["Status & Upload", "Evaluation & Gates", "Comparison & Promotion", "Release History"]
+)
 
-st.subheader("Evaluation reports")
-reports = sorted(Path("artifacts/evaluation").glob("*_*.json"))
-if not reports:
-    st.info("Run the evaluation stage first.")
-else:
-    rows = []
-    for report_path in reports:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-        rows.append(
-            {
-                "model": report["model_type"],
-                "contract": report["contract"],
-                "target_error": report["scenario_target_error"],
-                "stability": report["stability"]["stability_score"],
-                "rule_violations": sum(
-                    int(value["violations"]) for value in report["rule_results"].values()
-                ),
-            }
+with status_tab:
+    st.subheader("Pipeline status")
+    for label, path in (
+        ("Prepared data", "data/processed/train.csv"),
+        ("Gaussian Copula", "models/gaussian_copula.pkl"),
+        ("CTGAN", "models/ctgan.pkl"),
+        ("Evaluation", "artifacts/evaluation/summary.txt"),
+    ):
+        st.write(f"{'Ready' if Path(path).is_file() else 'Missing'}: {label}")
+
+    st.subheader("Upload and validate dataset")
+    uploaded = st.file_uploader("Upload shipment CSV", type=["csv"])
+    if uploaded is not None:
+        try:
+            raw_frame = pd.read_csv(uploaded, encoding="latin1")
+            clean_frame = validate_shipments(deidentify_source(raw_frame))
+            st.success(f"VALID: {len(clean_frame)} rows passed schema validation.")
+        except (ValueError, pd.errors.ParserError) as error:
+            st.error(f"INVALID: {error}")
+
+with evaluation_tab:
+    st.subheader("Evaluation reports")
+    reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
+    if not reports:
+        st.info("Run the evaluation stage first.")
+    else:
+        rows = []
+        for report_path in reports:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            rows.append(
+                {
+                    "model": report["model_type"],
+                    "contract": report["contract"],
+                    "target_error": report["scenario_target_error"],
+                    "stability": report["stability"]["stability_score"],
+                    "rule_violations": sum(
+                        int(value["violations"]) for value in report["rule_results"].values()
+                    ),
+                }
+            )
+        st.dataframe(pd.DataFrame(rows), use_container_width=True)
+
+        st.subheader("Run release gates")
+        selected_model = st.selectbox("Model", ["gaussian_copula", "ctgan"])
+        selected_contract = st.selectbox(
+            "Contract", ["normal_operations", "delivery_disruption"]
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        if st.button("Evaluate release gates"):
+            try:
+                manifest = run_release_for_pair(selected_model, selected_contract)
+                st.write(f"Decision: **{manifest['decision']}** (`{manifest['release_id']}`)")
+                st.dataframe(pd.DataFrame(manifest["gate_results"]), use_container_width=True)
+                if manifest["failure_reasons"]:
+                    st.error("; ".join(manifest["failure_reasons"]))
+            except FileNotFoundError as error:
+                st.error(str(error))
+
+with registry_tab:
+    st.subheader("Compare candidate against approved model")
+    candidate_model = st.selectbox("Candidate model", ["ctgan", "gaussian_copula"])
+    approved_model = st.selectbox("Approved model", ["gaussian_copula", "ctgan"])
+    compare_contract = st.selectbox(
+        "Comparison contract", ["normal_operations", "delivery_disruption"]
+    )
+    cand_path = EVALUATION_DIRECTORY / f"{candidate_model}_{compare_contract}.json"
+    app_path = EVALUATION_DIRECTORY / f"{approved_model}_{compare_contract}.json"
+
+    if cand_path.is_file() and app_path.is_file():
+        candidate_eval = json.loads(cand_path.read_text(encoding="utf-8"))
+        approved_eval = json.loads(app_path.read_text(encoding="utf-8"))
+        comparison = compare_candidate(candidate_eval, approved_eval)
+        st.write(f"Comparison passed: **{comparison.passed}** — {comparison.reason}")
+
+        model_name = st.text_input("Registered model name", value="SynthGate-CTGAN")
+        candidate_version = st.text_input("Candidate version", value="2")
+        previous_version = st.text_input("Previous approved version", value="1")
+
+        col_promote, col_rollback = st.columns(2)
+        with col_promote:
+            if st.button("Promote candidate"):
+                try:
+                    from mlflow.tracking import MlflowClient
+
+                    from synthgate.tracking import configure_tracking
+
+                    configure_tracking()
+                    result = promote_candidate(
+                        MlflowClient(), model_name, candidate_version, comparison
+                    )
+                    st.success(f"{result['decision']}: version {result['approved_version']}")
+                except RuntimeError as error:
+                    st.error(str(error))
+        with col_rollback:
+            if st.button("Rollback approved alias"):
+                try:
+                    from mlflow.tracking import MlflowClient
+
+                    from synthgate.tracking import configure_tracking
+
+                    configure_tracking()
+                    result = rollback_model(MlflowClient(), model_name, previous_version)
+                    st.warning(f"{result['decision']}: version {result['approved_version']}")
+                except RuntimeError as error:
+                    st.error(str(error))
+    else:
+        st.info("Generate evaluation reports for both models to compare them.")
+
+with history_tab:
+    st.subheader("Release history")
+    releases = list_releases()
+    if not releases:
+        st.info("No release manifests recorded yet.")
+    else:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "release_id": item["release_id"],
+                        "model": item["model_type"],
+                        "contract": item["contract"],
+                        "decision": item["decision"],
+                        "timestamp": item["timestamp"],
+                    }
+                    for item in releases
+                ]
+            ),
+            use_container_width=True,
+        )
