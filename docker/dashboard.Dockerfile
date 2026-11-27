@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
 
 WORKDIR /app
 
@@ -8,7 +8,9 @@ COPY dashboard ./dashboard
 COPY configs ./configs
 COPY artifacts ./artifacts
 
-RUN pip install --no-cache-dir uv && uv sync --locked --no-dev
+# Install dependencies into the system Python; no venv needed in containers.
+RUN uv sync --locked --no-dev --no-install-project
+RUN uv pip install -e . --no-deps
 
 EXPOSE 8501
 
