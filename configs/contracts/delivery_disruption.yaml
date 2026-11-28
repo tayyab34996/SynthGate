@@ -1,7 +1,7 @@
 name: delivery_disruption
 target_delay_proportion: 0.75
 target_tolerance: 0.03
-requested_rows: 1000
+requested_rows: 2000
 mutable_columns:
   - late_delivery_risk
   - delivery_status

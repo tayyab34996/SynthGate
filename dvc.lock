@@ -45,11 +45,11 @@ stages:
     deps:
     - path: configs/contracts/delivery_disruption.yaml
       hash: md5
-      md5: a2250b7f9f397184c18925ac9313a803
+      md5: 00915b63a3b73301ca090b45e278730a
       size: 1013
     - path: configs/contracts/normal_operations.yaml
       hash: md5
-      md5: 546746101041c680bfb829abf1f38bf1
+      md5: b459c6f67175ad4c69d7261cac5df911
       size: 1011
     - path: configs/models.yaml
       hash: md5
@@ -90,13 +90,13 @@ stages:
     outs:
     - path: data/generated/gaussian_copula
       hash: md5
-      md5: 13022833e1acff64011b7afb72757f39.dir
-      size: 385294
+      md5: 09bf86a1f9b5f283e93538d6eeabfc13.dir
+      size: 767713
       nfiles: 4
     - path: models/gaussian_copula.pkl
       hash: md5
-      md5: 2aae5e6240f4975b18b11d5e287534e9
-      size: 274273
+      md5: 2a3108b92e48607c84e43a28d4ea4c84
+      size: 274249
     - path: models/gaussian_copula_metadata.json
       hash: md5
       md5: 3b758f5e7c1846c809148824221f5a16
@@ -106,11 +106,11 @@ stages:
     deps:
     - path: configs/contracts/delivery_disruption.yaml
       hash: md5
-      md5: a2250b7f9f397184c18925ac9313a803
+      md5: 00915b63a3b73301ca090b45e278730a
       size: 1013
     - path: configs/contracts/normal_operations.yaml
       hash: md5
-      md5: 546746101041c680bfb829abf1f38bf1
+      md5: b459c6f67175ad4c69d7261cac5df911
       size: 1011
     - path: configs/models.yaml
       hash: md5
@@ -151,13 +151,13 @@ stages:
     outs:
     - path: data/generated/ctgan
       hash: md5
-      md5: 88335b204517bba4dd5181cfb599e6e4.dir
-      size: 381180
+      md5: 7548d06c8a3b7627cb90daa1924e75f9.dir
+      size: 759938
       nfiles: 4
     - path: models/ctgan.pkl
       hash: md5
-      md5: c4aa472cba9408a98a95a9d6aa942939
-      size: 2618775
+      md5: 48cd2d52057c0df3ac112ddd4db95d65
+      size: 2618748
     - path: models/ctgan_metadata.json
       hash: md5
       md5: 3b758f5e7c1846c809148824221f5a16
@@ -167,11 +167,11 @@ stages:
     deps:
     - path: configs/contracts/delivery_disruption.yaml
       hash: md5
-      md5: a2250b7f9f397184c18925ac9313a803
+      md5: 00915b63a3b73301ca090b45e278730a
       size: 1013
     - path: configs/contracts/normal_operations.yaml
       hash: md5
-      md5: 546746101041c680bfb829abf1f38bf1
+      md5: b459c6f67175ad4c69d7261cac5df911
       size: 1011
     - path: configs/models.yaml
       hash: md5
@@ -179,36 +179,36 @@ stages:
       size: 361
     - path: data/generated/ctgan/delivery_disruption.csv
       hash: md5
-      md5: dd76f263fb127591b45a1e87b6d0bd38
-      size: 189365
+      md5: 83d16fe34c5a7a8f6a2ea120bf1fe8fb
+      size: 378814
     - path: data/generated/ctgan/delivery_disruption.json
       hash: md5
-      md5: f76197ee5b9c6d0f3652fd6a26178f52
+      md5: daa5ed82658300658e5dce50c0a0cde5
       size: 601
     - path: data/generated/ctgan/normal_operations.csv
       hash: md5
-      md5: d202f9d74ef5b941d814fad80b62efc2
-      size: 190600
+      md5: 449c1c721185b518d71fb524daa5d340
+      size: 379924
     - path: data/generated/ctgan/normal_operations.json
       hash: md5
-      md5: bc82702705c3ea143157ca9ceb378f07
-      size: 614
+      md5: 155ba7d69357ae1b3943ba3fe843109e
+      size: 599
     - path: data/generated/gaussian_copula/delivery_disruption.csv
       hash: md5
-      md5: 2c89c47c68ef86aff379ae0bb83f9167
-      size: 191833
+      md5: 4ca6dc68c174452b226b89995e2d79da
+      size: 382403
     - path: data/generated/gaussian_copula/delivery_disruption.json
       hash: md5
-      md5: 6ec8e495beab0f90fe083acedf4f935a
+      md5: b051e52336f6c59febe83e53265444fe
       size: 611
     - path: data/generated/gaussian_copula/normal_operations.csv
       hash: md5
-      md5: e707078a5eded36ba3a1c4e5d0f45477
-      size: 192226
+      md5: 716d72fb9e81ff4d724610b2ddcbbd09
+      size: 384090
     - path: data/generated/gaussian_copula/normal_operations.json
       hash: md5
-      md5: e99b8d8dd91cd3f8166bf8f460710840
-      size: 624
+      md5: 80e477105ac7aa6c4af3cf61236d21e8
+      size: 609
     - path: data/processed/holdout.csv
       hash: md5
       md5: 828d00718801018f7dbca2561d923dfa
@@ -244,6 +244,6 @@ stages:
     outs:
     - path: artifacts/evaluation
       hash: md5
-      md5: 8aca6855277bdc927f949a11092cdc35.dir
-      size: 12325
+      md5: 1ae3b5c8abc5f1f3e12a54a8cbcfb8ce.dir
+      size: 12318
       nfiles: 5
