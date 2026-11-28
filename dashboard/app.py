@@ -90,7 +90,7 @@ with registry_tab:
         comparison = compare_candidate(candidate_eval, approved_eval)
         st.write(f"Comparison passed: **{comparison.passed}** — {comparison.reason}")
 
-        model_name = st.text_input("Registered model name", value="SynthGate-CTGAN")
+        model_name = st.text_input("Registered model name", value="SynthGate-GaussianCopula")
         candidate_version = st.text_input("Candidate version", value="2")
         previous_version = st.text_input("Previous approved version", value="1")
 
@@ -107,7 +107,7 @@ with registry_tab:
                         MlflowClient(), model_name, candidate_version, comparison
                     )
                     st.success(f"{result['decision']}: version {result['approved_version']}")
-                except RuntimeError as error:
+                except Exception as error:
                     st.error(str(error))
         with col_rollback:
             if st.button("Rollback approved alias"):
@@ -119,7 +119,7 @@ with registry_tab:
                     configure_tracking()
                     result = rollback_model(MlflowClient(), model_name, previous_version)
                     st.warning(f"{result['decision']}: version {result['approved_version']}")
-                except RuntimeError as error:
+                except Exception as error:
                     st.error(str(error))
     else:
         st.info("Generate evaluation reports for both models to compare them.")
