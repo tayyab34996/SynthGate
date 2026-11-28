@@ -16,11 +16,11 @@
 
 ## Azure VM
 
-1. Create an Ubuntu VM and allow ports 22, 8000, 8501, and 5000 only where required.
-2. Install Docker and Docker Compose.
-3. Store credentials in the VM environment or GitHub Actions secrets, never in Git.
-4. Clone the repository and run the Compose stack.
-5. Confirm DVC can access the DagsHub remote before starting jobs.
+1. Create an Ubuntu VM (e.g., `Standard_B2s` or `Standard_D2s_v3`) and allow ports 22, 8000, 8501, and 5000 only where required.
+2. Enable auto-shutdown and a budget alert in the Azure Portal to protect student credits.
+3. Install Docker and Docker Compose on the VM, clone the repository into `~/SynthGate`, and create `~/SynthGate/.env` (never commit `.env` to Git).
+4. Confirm DVC can access the DagsHub remote before starting jobs.
+5. To enable automatic CD from GitHub Actions on `main`, set repository variable `AZURE_DEPLOY_ENABLED=true` and add secrets `AZURE_VM_HOST`, `AZURE_VM_USER`, and `AZURE_VM_SSH_KEY`.
 
 ## Rollback
 
