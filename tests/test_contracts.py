@@ -15,7 +15,7 @@ def test_load_contracts(name: str) -> None:
     contract = load_contract(CONTRACTS / f"{name}.yaml")
 
     assert contract.name == name
-    assert contract.requested_rows == 1000
+    assert contract.requested_rows == 2000
     assert set(contract.mutable_columns) == {"late_delivery_risk", "delivery_status"}
     assert set(contract.stable_columns).union(contract.mutable_columns) == set(SAFE_COLUMNS)
     assert len(contract.sha256) == 64
