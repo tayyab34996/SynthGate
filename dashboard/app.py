@@ -9,14 +9,21 @@ import pandas as pd
 import streamlit as st
 
 from synthgate.data import deidentify_source, validate_shipments
+from synthgate.monitoring import evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
 
 st.set_page_config(page_title="SynthGate", layout="wide")
 st.title("SynthGate")
 
-status_tab, evaluation_tab, registry_tab, history_tab = st.tabs(
-    ["Status & Upload", "Evaluation & Gates", "Comparison & Promotion", "Release History"]
+status_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
+    [
+        "Status & Upload",
+        "Evaluation & Gates",
+        "Comparison & Promotion",
+        "Release History",
+        "Monitoring & Drift",
+    ]
 )
 
 with status_tab:
@@ -145,3 +152,24 @@ with history_tab:
             ),
             use_container_width=True,
         )
+
+with monitoring_tab:
+    st.subheader("Model drift & retraining hook")
+    drift_reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
+    if not drift_reports:
+        st.info("Run evaluation first to inspect drift.")
+    else:
+        drift_rows = []
+        for report_path in drift_reports:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            contract_path = Path("configs/contracts") / f"{report['contract']}.yaml"
+            if contract_path.is_file():
+                drift_rows.append(evaluate_drift(report, contract_path))
+        if drift_rows:
+            st.dataframe(pd.DataFrame(drift_rows), use_container_width=True)
+
+    retrain_model = st.selectbox("Retraining scope", ["all", "gaussian_copula", "ctgan"])
+    if st.button("Trigger retraining pipeline"):
+        target = None if retrain_model == "all" else retrain_model
+        event = trigger_retraining(model_type=target, dry_run=True)
+        st.success(f"Retraining hook recorded: {event['command']}")

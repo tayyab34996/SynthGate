@@ -68,18 +68,44 @@ Run `uv run dvc push` to upload DVC-managed outputs to the configured DagsHub re
 ## Architecture
 
 ```mermaid
-flowchart LR
-  Raw[DataCo Raw CSV] --> Prep[prepare_data]
-  Prep --> GC[train_gaussian_copula]
-  Prep --> CT[train_ctgan]
-  GC --> Eval[evaluate]
-  CT --> Eval
-  Eval --> Gates[Release Gates G1-G6]
-  Gates -->|APPROVED| Manifest[Release Manifest]
-  Gates -->|REJECTED| Audit[Failure Reasons]
-  Eval --> Compare[Model Comparison]
-  Compare -->|Pass| Promote[Promote Alias]
-  Compare -->|Regress| Block[Block Promotion]
+flowchart TB
+  subgraph Data["Data & Versioning"]
+    Raw["DataCo Raw CSV"] --> Prep["DVC: prepare_data"]
+    Prep <--> DVC["DagsHub DVC Remote Storage"]
+  end
+
+  subgraph Train["Training, Evaluation & Orchestration"]
+    Prep --> GC["DVC: train_gaussian_copula"]
+    Prep --> CT["DVC: train_ctgan"]
+    GC --> Eval["DVC: evaluate"]
+    CT --> Eval
+    Prefect["Prefect Orchestrator (flows/pipeline.py)"] -.-> Prep
+    Eval --> Gates["Release Gates G1-G6"]
+    Gates -->|APPROVED| Manifest["Release Manifest (artifacts/releases/)"]
+  end
+
+  subgraph Registry["Experiment Tracking & Model Registry"]
+    GC --> MLflow["DagsHub MLflow Tracking & Model Registry"]
+    CT --> MLflow
+    Eval --> MLflow
+    MLflow --> Promote["Compare / Promote / Rollback"]
+  end
+
+  subgraph Serving["Docker Compose Serving & Monitoring"]
+    API["FastAPI Container (:8000)\n/health, /predict, /metrics, /monitoring/drift, /retrain"]
+    UI["Streamlit Dashboard Container (:8501)"]
+    UI --> API
+    Manifest --> API
+    MLflow --> API
+    API -->|Drift Detected / /retrain| Prefect
+  end
+
+  subgraph CICD["CI/CD Automation (GitHub Actions)"]
+    Push["Git Push / PR"] --> Test["pytest + ruff lint/format"]
+    Test --> Build["Docker Build & Compose Config Check"]
+    Build --> Deploy["Cloud Deploy (Railway / AWS / Azure)"]
+    Deploy --> Serving
+  end
 ```
 
 ## Release gates
@@ -158,4 +184,4 @@ tests/                Unit, API, flow, and defect-matrix tests
 - Do not commit raw/private data, generated datasets, model weights, secrets, or local MLflow stores.
 - Use DVC to version meaningful datasets and model artifacts, with the DagsHub remote as their storage.
 - Use DagsHub-hosted MLflow for runs and model registration. Credentials must remain in local environment settings.
-- Keep any future cloud deployment, containers, REST APIs, and monitoring out of the current scope.
+- Serving, monitoring, drift detection, and containerization are implemented under `api/`, `dashboard/`, `docker/`, and `src/synthgate/monitoring.py`.

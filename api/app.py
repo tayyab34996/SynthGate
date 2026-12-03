@@ -3,17 +3,41 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, UploadFile
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
 
 from synthgate.data import deidentify_source, validate_shipments
+from synthgate.monitoring import ServiceMetrics, evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
 
 app = FastAPI(title="SynthGate", version="0.1.0")
+logger = logging.getLogger("synthgate.api")
+metrics = ServiceMetrics()
+GENERATED_DIRECTORY = Path("data/generated")
+CONTRACT_DIRECTORY = Path("configs/contracts")
+
+
+class PredictRequest(BaseModel):
+    model_type: str = "gaussian_copula"
+    contract: str = "normal_operations"
+    num_rows: int = Field(default=5, ge=1, le=100)
+
+
+class DriftRequest(BaseModel):
+    model_type: str = "gaussian_copula"
+    contract: str = "normal_operations"
+
+
+class RetrainRequest(BaseModel):
+    model_type: str | None = None
+    dry_run: bool = False
 
 
 class ReleaseRequest(BaseModel):
@@ -62,10 +86,88 @@ def _load_evaluation_report(model_type: str, contract: str) -> dict[str, object]
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@app.middleware("http")
+async def track_request_metrics(request: Request, call_next: object) -> object:
+    """Measure request latency, count errors, and emit structured request logs."""
+    start = time.perf_counter()
+    response = await call_next(request)
+    latency_ms = (time.perf_counter() - start) * 1000.0
+    metrics.record(latency_ms=latency_ms, status_code=response.status_code)
+    logger.info(
+        json.dumps(
+            {
+                "event": "http_request",
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "latency_ms": round(latency_ms, 2),
+            }
+        )
+    )
+    return response
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """This endpoint reports whether the API is running."""
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+def get_metrics() -> dict[str, object]:
+    """Return service latency, error-rate, and prediction counters."""
+    return metrics.snapshot()
+
+
+@app.get("/metrics/prometheus", response_class=PlainTextResponse)
+def get_prometheus_metrics() -> str:
+    """Expose service health metrics in Prometheus text format."""
+    return metrics.to_prometheus()
+
+
+@app.post("/predict")
+def predict(request: PredictRequest) -> dict[str, object]:
+    """Serve synthetic shipment samples for a model and scenario contract."""
+    candidate_path = GENERATED_DIRECTORY / request.model_type / f"{request.contract}.csv"
+    if not candidate_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Generated dataset not found for {request.model_type}/{request.contract}.",
+        )
+    frame = pd.read_csv(candidate_path)
+    sample_count = min(request.num_rows, len(frame))
+    sampled = frame.sample(n=sample_count, random_state=42) if sample_count else frame
+    metrics.predictions_served += sample_count
+    return {
+        "model_type": request.model_type,
+        "contract": request.contract,
+        "rows": sample_count,
+        "samples": sampled.to_dict(orient="records"),
+    }
+
+
+@app.post("/monitoring/drift")
+def check_drift(request: DriftRequest) -> dict[str, object]:
+    """Evaluate drift and quality thresholds for a model/contract pair."""
+    report = _load_evaluation_report(request.model_type, request.contract)
+    contract_path = CONTRACT_DIRECTORY / f"{request.contract}.yaml"
+    if not contract_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Contract not found: {request.contract}.",
+        )
+    return evaluate_drift(report, contract_path)
+
+
+@app.post("/retrain")
+def retrain(request: RetrainRequest) -> dict[str, object]:
+    """Trigger the DVC retraining pipeline stage (or dry-run hook)."""
+    if request.model_type not in (None, "gaussian_copula", "ctgan"):
+        raise HTTPException(
+            status_code=400,
+            detail="model_type must be 'gaussian_copula', 'ctgan', or null.",
+        )
+    return trigger_retraining(model_type=request.model_type, dry_run=request.dry_run)
 
 
 @app.get("/contracts")
