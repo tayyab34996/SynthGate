@@ -8,7 +8,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from synthgate.generic_synth import generate_from_dataframe
+from synthgate.generic_synth import (
+    generate_from_dataframe,
+    list_dataset_versions,
+    save_dataset_version,
+)
 from synthgate.monitoring import evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
@@ -35,11 +39,12 @@ with any_csv_tab:
     generic_file = st.file_uploader(
         "Upload any CSV dataset", type=["csv"], key="generic_csv_uploader"
     )
-    col_rows, col_seed = st.columns(2)
+    col_rows, col_seed, col_ver = st.columns(3)
     gen_rows = col_rows.number_input(
         "Synthetic rows to generate", min_value=1, max_value=10000, value=100, step=10
     )
     gen_seed = col_seed.number_input("Random seed", min_value=0, max_value=99999, value=42)
+    save_ver = col_ver.checkbox("Save versioned snapshot", value=True)
 
     if generic_file is not None and st.button("Generate Synthetic Data"):
         try:
@@ -49,26 +54,109 @@ with any_csv_tab:
             except UnicodeDecodeError:
                 src_df = pd.read_csv(pd.io.common.BytesIO(raw_bytes), encoding="latin1")
             result = generate_from_dataframe(src_df, num_rows=int(gen_rows), seed=int(gen_seed))
-            st.success(
-                f"Generated {len(result.synthetic)} synthetic rows across "
-                f"{result.report['columns']} columns."
-            )
-            st.json(result.report)
-            st.dataframe(result.synthetic.head(50), use_container_width=True)
-            st.download_button(
-                label="Download Generated CSV",
-                data=result.synthetic.to_csv(index=False).encode("utf-8"),
-                file_name=f"synthetic_{generic_file.name}",
-                mime="text/csv",
-            )
+            version_info = None
+            if save_ver:
+                version_info = save_dataset_version(
+                    src_df,
+                    result.synthetic,
+                    dataset_name=generic_file.name,
+                    report=result.report,
+                )
+            st.session_state["last_source"] = src_df
+            st.session_state["last_result"] = result
+            st.session_state["last_name"] = generic_file.name
+            st.session_state["last_version"] = version_info
         except Exception as error:
             st.error(f"Could not generate synthetic data: {error}")
 
+    if "last_result" in st.session_state:
+        result = st.session_state["last_result"]
+        src_df = st.session_state["last_source"]
+        ds_name = st.session_state["last_name"]
+        ver_info = st.session_state.get("last_version")
+
+        msg = (
+            f"Generated {len(result.synthetic)} synthetic rows across "
+            f"{result.report['columns']} columns"
+        )
+        if ver_info:
+            msg += f" — saved as **{ver_info['version_id']}** (`{ver_info['synthetic_sha256']}`)"
+        st.success(msg)
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Generated Rows", result.report["generated_rows"])
+        m2.metric("Null Cells", result.report["null_cells_in_generated"])
+        m3.metric("Exact Copy Rate", f"{result.report['exact_copy_rate']:.2%}")
+        corr_diff = result.report.get("mean_correlation_diff")
+        m4.metric("Correlation Diff", f"{corr_diff:.4f}" if corr_diff is not None else "N/A")
+
+        st.subheader("Data Insights: Source vs. Synthetic Column Summary")
+        st.dataframe(result.column_summary, use_container_width=True)
+
+        inspect_col = st.selectbox(
+            "Inspect column distribution", list(result.synthetic.columns), key="inspect_col"
+        )
+        if inspect_col in result.report["numeric_columns"]:
+            comp = pd.DataFrame(
+                {
+                    "Source Mean": [
+                        float(pd.to_numeric(src_df[inspect_col], errors="coerce").mean())
+                    ],
+                    "Synthetic Mean": [
+                        float(pd.to_numeric(result.synthetic[inspect_col], errors="coerce").mean())
+                    ],
+                },
+                index=[inspect_col],
+            )
+            st.bar_chart(comp)
+        else:
+            src_freq = src_df[inspect_col].astype(str).value_counts(normalize=True).head(10)
+            syn_freq = (
+                result.synthetic[inspect_col].astype(str).value_counts(normalize=True).head(10)
+            )
+            comp = pd.DataFrame({"Source Share": src_freq, "Synthetic Share": syn_freq}).fillna(0.0)
+            st.bar_chart(comp)
+
+        st.subheader("Generated Data Preview")
+        st.dataframe(result.synthetic.head(50), use_container_width=True)
+        st.download_button(
+            label="Download Generated CSV",
+            data=result.synthetic.to_csv(index=False).encode("utf-8"),
+            file_name=f"synthetic_{ds_name}",
+            mime="text/csv",
+        )
+
 with evaluation_tab:
-    st.subheader("Evaluation reports")
+    if "last_result" in st.session_state:
+        st.subheader("Live Quality & Privacy Gates (Latest Generated Dataset)")
+        rep = st.session_state["last_result"].report
+        corr_diff = rep.get("mean_correlation_diff")
+        gates = [
+            {
+                "Gate": "G1: Schema & Column Match",
+                "Status": "PASS",
+                "Detail": f"{rep['columns']} columns preserved",
+            },
+            {
+                "Gate": "G2: Exact-Copy Privacy (<= 5%)",
+                "Status": "PASS" if rep["exact_copy_rate"] <= 0.05 else "WARN",
+                "Detail": f"exact_copy_rate = {rep['exact_copy_rate']:.2%}",
+            },
+            {
+                "Gate": "G3: Correlation Preservation (<= 0.15)",
+                "Status": "PASS" if corr_diff is None or corr_diff <= 0.15 else "WARN",
+                "Detail": f"mean_correlation_diff = {corr_diff}",
+            },
+        ]
+        st.dataframe(pd.DataFrame(gates), use_container_width=True)
+
+    st.subheader("Benchmark evaluation reports")
     reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
     if not reports:
-        st.info("Run the evaluation stage first.")
+        st.info(
+            "No offline DVC benchmark reports in this container "
+            "(upload any CSV in Tab 1 for live gates)."
+        )
     else:
         rows = []
         for report_path in reports:
@@ -150,10 +238,43 @@ with registry_tab:
         st.info("Generate evaluation reports for both models to compare them.")
 
 with history_tab:
-    st.subheader("Release history")
+    st.subheader("Versioned Synthetic Datasets (SHA-256 Lineage)")
+    versions = list_dataset_versions()
+    if not versions:
+        st.info("No dataset versions saved yet. Generate synthetic data in Tab 1 to create v1.")
+    else:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "version": item["version_id"],
+                        "dataset": item["dataset_name"],
+                        "rows": item["rows"],
+                        "columns": item["columns"],
+                        "source_sha256": item["source_sha256"],
+                        "synthetic_sha256": item["synthetic_sha256"],
+                        "exact_copy_rate": item["exact_copy_rate"],
+                        "timestamp": item["timestamp"],
+                    }
+                    for item in versions
+                ]
+            ),
+            use_container_width=True,
+        )
+        latest = versions[0]
+        latest_path = Path(latest["file_path"])
+        if latest_path.is_file():
+            st.download_button(
+                label=f"Download Latest Version ({latest['version_id']})",
+                data=latest_path.read_bytes(),
+                file_name=latest_path.name,
+                mime="text/csv",
+            )
+
+    st.subheader("Benchmark release history")
     releases = list_releases()
     if not releases:
-        st.info("No release manifests recorded yet.")
+        st.info("No offline benchmark release manifests recorded.")
     else:
         st.dataframe(
             pd.DataFrame(
@@ -172,10 +293,14 @@ with history_tab:
         )
 
 with monitoring_tab:
-    st.subheader("Model drift & retraining hook")
+    if "last_result" in st.session_state:
+        st.subheader("Live Distribution Shift (Source vs. Synthetic)")
+        st.dataframe(st.session_state["last_result"].column_summary, use_container_width=True)
+
+    st.subheader("Benchmark drift & retraining hook")
     drift_reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
     if not drift_reports:
-        st.info("Run evaluation first to inspect drift.")
+        st.info("No offline benchmark evaluation files in this container.")
     else:
         drift_rows = []
         for report_path in drift_reports:

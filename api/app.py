@@ -14,7 +14,11 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from synthgate.data import deidentify_source, validate_shipments
-from synthgate.generic_synth import generate_from_dataframe
+from synthgate.generic_synth import (
+    generate_from_dataframe,
+    list_dataset_versions,
+    save_dataset_version,
+)
 from synthgate.monitoring import ServiceMetrics, evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
@@ -153,6 +157,7 @@ async def generate_from_csv(
     file: UploadFile,
     num_rows: int = Query(default=100, ge=1, le=5000),
     seed: int = Query(default=42),
+    save_version: bool = Query(default=True),
 ) -> dict[str, object]:
     """Generate synthetic tabular rows from any uploaded CSV dataset."""
     content = await file.read()
@@ -166,13 +171,28 @@ async def generate_from_csv(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     metrics.predictions_served += len(result.synthetic)
+    version_entry = None
+    if save_version:
+        version_entry = save_dataset_version(
+            source,
+            result.synthetic,
+            dataset_name=file.filename or "uploaded.csv",
+            report=result.report,
+        )
     clean_samples = result.synthetic.where(pd.notna(result.synthetic), None).to_dict(
         orient="records"
     )
     return {
         "report": result.report,
+        "version": version_entry,
         "samples": clean_samples,
     }
+
+
+@app.get("/versions")
+def get_versions() -> dict[str, list[dict[str, object]]]:
+    """List saved synthetic dataset versions newest first."""
+    return {"versions": list_dataset_versions()}
 
 
 @app.post("/monitoring/drift")

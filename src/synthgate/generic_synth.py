@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -16,6 +20,7 @@ class GenericGenerationResult:
 
     synthetic: pd.DataFrame
     report: dict[str, Any]
+    column_summary: pd.DataFrame
 
 
 def _is_integer_series(series: pd.Series) -> bool:
@@ -157,6 +162,117 @@ def _mean_correlation_diff(
     return round(float(np.mean(np.abs(src_corr - syn_corr))), 4)
 
 
+def _build_column_summary(
+    source: pd.DataFrame,
+    synthetic: pd.DataFrame,
+    numeric_cols: list[str],
+) -> pd.DataFrame:
+    """Build a per-column comparison table between source and synthetic data."""
+    rows: list[dict[str, Any]] = []
+    for col in source.columns:
+        if col in numeric_cols:
+            src_s = pd.to_numeric(source[col], errors="coerce")
+            syn_s = pd.to_numeric(synthetic[col], errors="coerce")
+            rows.append(
+                {
+                    "column": col,
+                    "type": "numeric",
+                    "source_nulls": int(src_s.isna().sum()),
+                    "synthetic_nulls": int(syn_s.isna().sum()),
+                    "source_mean_or_top": round(float(src_s.mean()), 3)
+                    if not src_s.dropna().empty
+                    else None,
+                    "synthetic_mean_or_top": round(float(syn_s.mean()), 3)
+                    if not syn_s.dropna().empty
+                    else None,
+                    "source_std_or_unique": round(float(src_s.std(ddof=0)), 3)
+                    if not src_s.dropna().empty
+                    else None,
+                    "synthetic_std_or_unique": round(float(syn_s.std(ddof=0)), 3)
+                    if not syn_s.dropna().empty
+                    else None,
+                }
+            )
+        else:
+            src_top = (
+                str(source[col].dropna().mode().iloc[0])
+                if not source[col].dropna().empty
+                else "N/A"
+            )
+            syn_top = (
+                str(synthetic[col].dropna().mode().iloc[0])
+                if not synthetic[col].dropna().empty
+                else "N/A"
+            )
+            rows.append(
+                {
+                    "column": col,
+                    "type": "categorical",
+                    "source_nulls": int(source[col].isna().sum()),
+                    "synthetic_nulls": int(synthetic[col].isna().sum()),
+                    "source_mean_or_top": src_top,
+                    "synthetic_mean_or_top": syn_top,
+                    "source_std_or_unique": int(source[col].dropna().nunique()),
+                    "synthetic_std_or_unique": int(synthetic[col].dropna().nunique()),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def save_dataset_version(
+    source: pd.DataFrame,
+    synthetic: pd.DataFrame,
+    dataset_name: str,
+    report: dict[str, Any],
+    versions_dir: Path = Path("artifacts/versions"),
+) -> dict[str, Any]:
+    """Save a versioned synthetic dataset snapshot with SHA-256 lineage."""
+    versions_dir.mkdir(parents=True, exist_ok=True)
+    log_path = versions_dir / "versions.jsonl"
+    existing = list_dataset_versions(versions_dir)
+    version_num = len(existing) + 1
+    version_id = f"v{version_num}"
+
+    src_hash = hashlib.sha256(source.to_csv(index=False).encode("utf-8")).hexdigest()[:12]
+    syn_csv = synthetic.to_csv(index=False).encode("utf-8")
+    syn_hash = hashlib.sha256(syn_csv).hexdigest()[:12]
+
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in Path(dataset_name).stem)
+    file_path = versions_dir / f"{version_id}_{safe_name}_{syn_hash}.csv"
+    file_path.write_bytes(syn_csv)
+
+    entry: dict[str, Any] = {
+        "version_id": version_id,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "dataset_name": dataset_name,
+        "rows": int(len(synthetic)),
+        "columns": int(len(synthetic.columns)),
+        "source_sha256": src_hash,
+        "synthetic_sha256": syn_hash,
+        "exact_copy_rate": report.get("exact_copy_rate", 0.0),
+        "mean_correlation_diff": report.get("mean_correlation_diff"),
+        "file_path": str(file_path),
+    }
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+    return entry
+
+
+def list_dataset_versions(
+    versions_dir: Path = Path("artifacts/versions"),
+) -> list[dict[str, Any]]:
+    """Return recorded synthetic dataset versions newest first."""
+    log_path = versions_dir / "versions.jsonl"
+    if not log_path.is_file():
+        return []
+    entries = [
+        json.loads(line)
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    return list(reversed(entries))
+
+
 def generate_from_dataframe(
     source: pd.DataFrame,
     num_rows: int = 100,
@@ -195,4 +311,7 @@ def generate_from_dataframe(
         "exact_copy_rate": _compute_exact_copy_rate(clean_source, synthetic),
         "mean_correlation_diff": _mean_correlation_diff(clean_source, synthetic, numeric_cols),
     }
-    return GenericGenerationResult(synthetic=synthetic, report=report)
+    column_summary = _build_column_summary(clean_source, synthetic, numeric_cols)
+    return GenericGenerationResult(
+        synthetic=synthetic, report=report, column_summary=column_summary
+    )

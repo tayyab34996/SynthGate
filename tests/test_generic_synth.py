@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from synthgate.generic_synth import generate_from_dataframe
+from synthgate.generic_synth import (
+    generate_from_dataframe,
+    list_dataset_versions,
+    save_dataset_version,
+)
 
 
 def test_generic_synth_preserves_types_bounds_and_correlations() -> None:
@@ -54,3 +60,22 @@ def test_generic_synth_handles_all_text_and_missing_values() -> None:
 def test_generic_synth_rejects_empty_dataframe() -> None:
     with pytest.raises(ValueError, match="at least 1 row"):
         generate_from_dataframe(pd.DataFrame(), num_rows=10)
+
+
+def test_dataset_versioning_records_sha256_lineage(tmp_path: Path) -> None:
+    source = pd.DataFrame({"item": ["a", "b", "c"], "val": [1, 2, 3]})
+    result = generate_from_dataframe(source, num_rows=5, seed=42)
+    entry = save_dataset_version(
+        source,
+        result.synthetic,
+        dataset_name="sample.csv",
+        report=result.report,
+        versions_dir=tmp_path,
+    )
+    assert entry["version_id"] == "v1"
+    assert len(entry["source_sha256"]) == 12
+    assert len(entry["synthetic_sha256"]) == 12
+    assert (tmp_path / f"{entry['version_id']}_sample_{entry['synthetic_sha256']}.csv").is_file()
+    versions = list_dataset_versions(tmp_path)
+    assert len(versions) == 1
+    assert versions[0]["version_id"] == "v1"

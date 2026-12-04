@@ -190,9 +190,13 @@ def test_predict_metrics_drift_and_retrain_endpoints(tmp_path: Path, monkeypatch
 
     csv_bytes = b"ingredient,grams,cost\nflour,500,2.5\nsugar,250,1.8\nsalt,10,0.2\n"
     gen_res = client.post(
-        "/generate?num_rows=10&seed=42",
+        "/generate?num_rows=10&seed=42&save_version=false",
         files={"file": ("ingredients.csv", csv_bytes, "text/csv")},
     )
     assert gen_res.status_code == 200
     assert gen_res.json()["report"]["generated_rows"] == 10
     assert len(gen_res.json()["samples"]) == 10
+
+    ver_res = client.get("/versions")
+    assert ver_res.status_code == 200
+    assert "versions" in ver_res.json()
