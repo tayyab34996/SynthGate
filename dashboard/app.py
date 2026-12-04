@@ -150,14 +150,14 @@ with evaluation_tab:
         ]
         st.dataframe(pd.DataFrame(gates), use_container_width=True)
 
-    st.subheader("Benchmark evaluation reports")
     reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
-    if not reports:
+    if "last_result" not in st.session_state and not reports:
         st.info(
-            "No offline DVC benchmark reports in this container "
-            "(upload any CSV in Tab 1 for live gates)."
+            "Upload a CSV and click 'Generate Synthetic Data' in the first tab "
+            "to inspect Live Quality & Privacy Gates."
         )
-    else:
+    if reports:
+        st.subheader("Benchmark evaluation reports")
         rows = []
         for report_path in reports:
             report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -271,11 +271,9 @@ with history_tab:
                 mime="text/csv",
             )
 
-    st.subheader("Benchmark release history")
     releases = list_releases()
-    if not releases:
-        st.info("No offline benchmark release manifests recorded.")
-    else:
+    if releases:
+        st.subheader("Benchmark release history")
         st.dataframe(
             pd.DataFrame(
                 [
@@ -297,11 +295,14 @@ with monitoring_tab:
         st.subheader("Live Distribution Shift (Source vs. Synthetic)")
         st.dataframe(st.session_state["last_result"].column_summary, use_container_width=True)
 
-    st.subheader("Benchmark drift & retraining hook")
     drift_reports = sorted(EVALUATION_DIRECTORY.glob("*_*.json"))
-    if not drift_reports:
-        st.info("No offline benchmark evaluation files in this container.")
-    else:
+    if "last_result" not in st.session_state and not drift_reports:
+        st.info(
+            "Generate synthetic data in the first tab to inspect live distribution shift, "
+            "or trigger retraining below."
+        )
+    if drift_reports:
+        st.subheader("Benchmark drift & retraining hook")
         drift_rows = []
         for report_path in drift_reports:
             report = json.loads(report_path.read_text(encoding="utf-8"))
