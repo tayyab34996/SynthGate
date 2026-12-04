@@ -1,4 +1,4 @@
-"""Expose a FastAPI interface for contracts, evaluation, releases, and registry."""
+"""FastAPI interface for synthetic data generation, evaluation, and registry."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def get_prometheus_metrics() -> str:
 
 @app.post("/predict")
 def predict(request: PredictRequest) -> dict[str, object]:
-    """Serve synthetic shipment samples for a model and scenario contract."""
+    """Serve synthetic samples for a model and scenario contract."""
     candidate_path = GENERATED_DIRECTORY / request.model_type / f"{request.contract}.csv"
     if not candidate_path.is_file():
         raise HTTPException(
@@ -219,7 +219,7 @@ def pipeline_status() -> dict[str, bool]:
 
 @app.post("/validate")
 async def validate_upload(file: UploadFile) -> dict[str, object]:
-    """This endpoint validates an uploaded shipment CSV."""
+    """This endpoint validates an uploaded CSV against the benchmark contract schema."""
     content = await file.read()
     temporary = Path("artifacts") / "uploaded_dataset.csv"
     temporary.parent.mkdir(parents=True, exist_ok=True)

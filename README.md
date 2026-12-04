@@ -1,8 +1,8 @@
 # SynthGate
 
-SynthGate generates scenario-aware synthetic shipment data and checks each candidate against data contracts before release. It focuses on whether a requested scenario was achieved while preserving the business rules and relationships that should remain stable.
+SynthGate is a **general-purpose, quality-gated synthetic tabular data platform**. Given any uploaded CSV dataset, it auto-detects numeric and categorical columns, generates realistic synthetic rows (preserving value ranges, integer types, correlations, and missingness rates), and produces a quality and privacy report.
 
-The planned generators are Gaussian Copula (baseline) and CTGAN (main model). The project uses DVC for data/configuration versioning and DagsHub-hosted MLflow for experiment tracking and model registration.
+For reproducible MLOps benchmarking and automated release-gate testing, the repository also includes a DVC + MLflow pipeline (Gaussian Copula and CTGAN) evaluated on a sample supply-chain dataset.
 
 ## Requirements
 

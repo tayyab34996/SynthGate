@@ -1,4 +1,4 @@
-"""Streamlit dashboard for SynthGate validation, evaluation, gates, and releases."""
+"""Streamlit dashboard for SynthGate general-purpose synthetic data generation and release gates."""
 
 from __future__ import annotations
 
@@ -8,28 +8,26 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from synthgate.data import deidentify_source, validate_shipments
 from synthgate.generic_synth import generate_from_dataframe
 from synthgate.monitoring import evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
 
 st.set_page_config(page_title="SynthGate", layout="wide")
-st.title("SynthGate")
+st.title("SynthGate — General-Purpose Synthetic Data & Release Gates")
 
-any_csv_tab, status_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
+any_csv_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
     [
-        "Generate From Any CSV",
-        "Status & Upload",
-        "Evaluation & Gates",
-        "Comparison & Promotion",
+        "Generate Synthetic Data",
+        "Quality & Gates",
+        "Model Registry",
         "Release History",
         "Monitoring & Drift",
     ]
 )
 
 with any_csv_tab:
-    st.subheader("General-Purpose Synthetic Data Generator (Any CSV)")
+    st.subheader("Upload Any CSV & Generate Synthetic Data")
     st.write(
         "Upload any tabular CSV dataset. SynthGate auto-detects numeric and categorical "
         "columns, preserves value ranges, integer types, correlations, and missing-value rates."
@@ -65,26 +63,6 @@ with any_csv_tab:
             )
         except Exception as error:
             st.error(f"Could not generate synthetic data: {error}")
-
-with status_tab:
-    st.subheader("Pipeline status")
-    for label, path in (
-        ("Prepared data", "data/processed/train.csv"),
-        ("Gaussian Copula", "models/gaussian_copula.pkl"),
-        ("CTGAN", "models/ctgan.pkl"),
-        ("Evaluation", "artifacts/evaluation/summary.txt"),
-    ):
-        st.write(f"{'Ready' if Path(path).is_file() else 'Missing'}: {label}")
-
-    st.subheader("Upload and validate dataset")
-    uploaded = st.file_uploader("Upload shipment CSV", type=["csv"])
-    if uploaded is not None:
-        try:
-            raw_frame = pd.read_csv(uploaded, encoding="latin1")
-            clean_frame = validate_shipments(deidentify_source(raw_frame))
-            st.success(f"VALID: {len(clean_frame)} rows passed schema validation.")
-        except (ValueError, pd.errors.ParserError) as error:
-            st.error(f"INVALID: {error}")
 
 with evaluation_tab:
     st.subheader("Evaluation reports")
