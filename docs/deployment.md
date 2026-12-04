@@ -14,6 +14,14 @@
 2. Open `http://localhost:8000/health` for the API.
 3. Open `http://localhost:8501` for the dashboard.
 
+## Railway (Cloud Deployment)
+
+1. Connect the GitHub repository (`tayyab34996/SynthGate`) in Railway.
+2. Create two services in the same Railway project:
+   - **API service:** set Builder to **Dockerfile** and Dockerfile Path to `docker/api.Dockerfile` (binds to `${PORT:-8000}`).
+   - **Dashboard service:** set Builder to **Dockerfile** and Dockerfile Path to `docker/dashboard.Dockerfile` (binds to `${PORT:-8501}`).
+3. Add the DagsHub / MLflow environment variables from `.env.example` to both services and generate public domains under **Settings → Networking**.
+
 ## Azure VM
 
 1. Create an Ubuntu VM (e.g., `Standard_B2s` or `Standard_D2s_v3`) and allow ports 22, 8000, 8501, and 5000 only where required.
