@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from synthgate.data import deidentify_source, validate_shipments
+from synthgate.generic_synth import generate_from_dataframe
 from synthgate.monitoring import evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
@@ -16,8 +17,9 @@ from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_f
 st.set_page_config(page_title="SynthGate", layout="wide")
 st.title("SynthGate")
 
-status_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
+any_csv_tab, status_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
     [
+        "Generate From Any CSV",
         "Status & Upload",
         "Evaluation & Gates",
         "Comparison & Promotion",
@@ -25,6 +27,44 @@ status_tab, evaluation_tab, registry_tab, history_tab, monitoring_tab = st.tabs(
         "Monitoring & Drift",
     ]
 )
+
+with any_csv_tab:
+    st.subheader("General-Purpose Synthetic Data Generator (Any CSV)")
+    st.write(
+        "Upload any tabular CSV dataset. SynthGate auto-detects numeric and categorical "
+        "columns, preserves value ranges, integer types, correlations, and missing-value rates."
+    )
+    generic_file = st.file_uploader(
+        "Upload any CSV dataset", type=["csv"], key="generic_csv_uploader"
+    )
+    col_rows, col_seed = st.columns(2)
+    gen_rows = col_rows.number_input(
+        "Synthetic rows to generate", min_value=1, max_value=10000, value=100, step=10
+    )
+    gen_seed = col_seed.number_input("Random seed", min_value=0, max_value=99999, value=42)
+
+    if generic_file is not None and st.button("Generate Synthetic Data"):
+        try:
+            raw_bytes = generic_file.getvalue()
+            try:
+                src_df = pd.read_csv(pd.io.common.BytesIO(raw_bytes), encoding="utf-8")
+            except UnicodeDecodeError:
+                src_df = pd.read_csv(pd.io.common.BytesIO(raw_bytes), encoding="latin1")
+            result = generate_from_dataframe(src_df, num_rows=int(gen_rows), seed=int(gen_seed))
+            st.success(
+                f"Generated {len(result.synthetic)} synthetic rows across "
+                f"{result.report['columns']} columns."
+            )
+            st.json(result.report)
+            st.dataframe(result.synthetic.head(50), use_container_width=True)
+            st.download_button(
+                label="Download Generated CSV",
+                data=result.synthetic.to_csv(index=False).encode("utf-8"),
+                file_name=f"synthetic_{generic_file.name}",
+                mime="text/csv",
+            )
+        except Exception as error:
+            st.error(f"Could not generate synthetic data: {error}")
 
 with status_tab:
     st.subheader("Pipeline status")

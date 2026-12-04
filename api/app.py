@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import time
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from synthgate.data import deidentify_source, validate_shipments
+from synthgate.generic_synth import generate_from_dataframe
 from synthgate.monitoring import ServiceMetrics, evaluate_drift, trigger_retraining
 from synthgate.registry import compare_candidate, promote_candidate, rollback_model
 from synthgate.release import EVALUATION_DIRECTORY, list_releases, run_release_for_pair
@@ -143,6 +145,33 @@ def predict(request: PredictRequest) -> dict[str, object]:
         "contract": request.contract,
         "rows": sample_count,
         "samples": sampled.to_dict(orient="records"),
+    }
+
+
+@app.post("/generate")
+async def generate_from_csv(
+    file: UploadFile,
+    num_rows: int = Query(default=100, ge=1, le=5000),
+    seed: int = Query(default=42),
+) -> dict[str, object]:
+    """Generate synthetic tabular rows from any uploaded CSV dataset."""
+    content = await file.read()
+    try:
+        try:
+            source = pd.read_csv(io.BytesIO(content), encoding="utf-8")
+        except UnicodeDecodeError:
+            source = pd.read_csv(io.BytesIO(content), encoding="latin1")
+        result = generate_from_dataframe(source, num_rows=num_rows, seed=seed)
+    except (ValueError, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    metrics.predictions_served += len(result.synthetic)
+    clean_samples = result.synthetic.where(pd.notna(result.synthetic), None).to_dict(
+        orient="records"
+    )
+    return {
+        "report": result.report,
+        "samples": clean_samples,
     }
 
 
